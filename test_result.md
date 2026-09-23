@@ -103,6 +103,17 @@
 #====================================================================================================
 
 frontend:
+  - task: "Metadados dinâmicos (OG/Twitter) para crawlers em /c/:slug (dynamic rendering)"
+    implemented: true
+    working: "NA"
+    file: "frontend/craco.config.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Dynamic rendering no dev server (craco setupMiddlewares): para user-agents de crawler em /c/:slug, entrega HTML inicial com og:title ('{nome} | Cartão digital'), og:description (seoDesc→descricao→fallback), og:url (https absoluto), og:type=website, og:site_name (nome do cliente, nunca Digital Cards IA), og:image (logoUrl→profileUrl→headerUrl imagem→default) e twitter:card/title/description/image. Navegador humano recebe a SPA intacta (next()). Rascunho e inexistente → 404 sem vazar dados. Valores escapados (XSS). Validado por curl. LIMITAÇÃO: middleware roda no dev server (preview); no deploy estático da Emergent precisa do mesmo dynamic rendering no servidor de borda."
   - task: "Régua de opacidade (fix) + landing de vendas R$250 + cupom no form + gerenciador de cupons + cupom/preço no lead"
     implemented: true
     working: "NA"

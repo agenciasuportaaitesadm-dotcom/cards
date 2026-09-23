@@ -25,14 +25,15 @@ function ogFetchClient(slug) {
     const req = http.get(
       { host: "127.0.0.1", port: 8001, path: `/api/public/clientes/${encodeURIComponent(slug)}`, timeout: 2500 },
       (r) => {
-        if (r.statusCode !== 200) { r.resume(); return resolve(null); }
+        if (r.statusCode === 404) { r.resume(); return resolve(null); }
+        if (r.statusCode !== 200) { r.resume(); return resolve(undefined); }
         let d = "";
         r.on("data", (c) => (d += c));
-        r.on("end", () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+        r.on("end", () => { try { resolve(JSON.parse(d)); } catch { resolve(undefined); } });
       }
     );
-    req.on("error", () => resolve(null));
-    req.on("timeout", () => { req.destroy(); resolve(null); });
+    req.on("error", () => resolve(undefined));
+    req.on("timeout", () => { req.destroy(); resolve(undefined); });
   });
 }
 
@@ -80,6 +81,7 @@ function setupOgMiddleware(devServer) {
     const host = req.headers["x-forwarded-host"] || req.headers.host || "";
     const url = `https://${host}/c/${slug}`;
     const c = await ogFetchClient(slug);
+    if (c === undefined) return next(); // falha/timeout do backend => SPA (evita 404 transitório)
     if (!c || c.status !== "Publicado") {
       res.status(404).set("Content-Type", "text/html; charset=utf-8").send(OG_NOT_FOUND_HTML);
       return;

@@ -1,0 +1,32 @@
+{
+  "summary": "Validated dynamic rendering for /c/:slug in craco.config.js. Crawler UAs receive HTML with correct OG/Twitter meta per client; humans receive SPA. All 6 required scenarios pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Known limitation (documented, not a bug): the OG middleware runs only on the CRACO dev-server (webpack-dev-server) used in the Emergent preview. In a production static deploy the same dynamic rendering must be provided by the edge server (nginx/Cloudflare Worker/etc.); otherwise crawlers will again receive the generic index.html meta.",
+    "OG_BOT_RE is well curated; consider adding 'yandex' if BR/PT SEO expansion matters.",
+    "ogFetchClient hits 127.0.0.1:8001 with 2.5s timeout — good; on timeout it correctly falls back to next() indirectly via null->404. Consider next() (SPA) instead of 404 on backend timeout to avoid transient share-error visibility."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None; existing clients (studio-exemplo, cafe-cia-teste, padaria-do-bairro, cliente-botoes, barbearia-servicos) used as-is.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Crawler dynamic rendering is validated end-to-end via curl using UAs facebookexternalhit/1.1, WhatsApp/2.23, Twitterbot/1.0. Escaping (&amp; &quot; &lt; &gt;) confirmed on cafe-cia-teste. og:image priority logoUrl -> profileUrl -> headerUrl(image) -> default pexels works. Rascunho (padaria-do-bairro) and unknown slug return 404 with no client info. Human UA still gets SPA (title 'Digital Cards IA — Cartões digitais profissionais'). SPA visual regression confirmed on studio-exemplo, cliente-botoes, barbearia-servicos.",
+  "test_results_details": {
+    "bot_studio_exemplo": "HTTP 200, title 'Studio Exemplo | Cartão digital', og:site_name=Studio Exemplo, og:url https absoluto, og:image=default pexels (sem logo/profile), twitter tags OK",
+    "bot_cafe_cia_teste": "HTTP 200, escaping OK (&amp; &quot; &lt; &gt;), og:image=https://ex.com/foto.jpg (profileUrl)",
+    "bot_padaria_do_bairro": "HTTP 404, HTML sem 'padaria'",
+    "bot_slug_inexistente": "HTTP 404",
+    "human_studio_exemplo_html": "SPA index.html com título 'Digital Cards IA — Cartões digitais profissionais'",
+    "browser_render": "studio-exemplo, cliente-botoes, barbearia-servicos renderizam card com data-testid card-business-name e card-whatsapp-button",
+    "admin_smoke": "/admin abre página de login normalmente"
+  },
+  "rca of the issue": "N/A — fix validado."
+}
