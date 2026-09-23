@@ -495,7 +495,9 @@ async def delete_cliente(cliente_id: str, _user: dict = Depends(require_auth)):
 
 @api_router.get("/public/clientes/{slug}", response_model=Cliente)
 async def get_public_cliente(slug: str):
-    doc = await db.clientes.find_one({"slug": slug}, {"_id": 0})
+    # Segurança: somente clientes publicados são expostos publicamente.
+    # Rascunhos e slugs inexistentes retornam 404 sem vazar dados.
+    doc = await db.clientes.find_one({"slug": slug, "status": "Publicado"}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Página não encontrada.")
     return doc

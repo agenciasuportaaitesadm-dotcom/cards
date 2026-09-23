@@ -87,3 +87,5 @@ credentials.json
 *.key
 .credentials
 frontend/node_modules/.cache/default-development/0.pack
+next-frontend/node_modules/@next/swc-linux-arm64-gnu/next-swc.linux-arm64-gnu.node
+next-frontend/node_modules/@next/swc-linux-arm64-musl/next-swc.linux-arm64-musl.node

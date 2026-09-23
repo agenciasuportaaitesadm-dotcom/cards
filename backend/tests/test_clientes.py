@@ -121,3 +121,33 @@ def test_public_get_by_slug(session):
 def test_public_unknown_slug_404(session):
     r = session.get(f"{API}/public/clientes/does-not-exist-xyz", timeout=10)
     assert r.status_code == 404
+
+
+def test_public_rascunho_returns_404(session, unique_slug):
+    """Cliente em Rascunho não deve ser exposto na rota pública."""
+    r = session.post(
+        f"{API}/clientes",
+        json={"nome": "TEST Rascunho", "slug": unique_slug, "status": "Rascunho", "descricao": "segredo"},
+        timeout=15,
+    )
+    assert r.status_code == 201
+    created_ids.append(r.json()["id"])
+    rp = requests.get(f"{API}/public/clientes/{unique_slug}", timeout=10)
+    assert rp.status_code == 404
+    # Não deve vazar nome/descrição do rascunho.
+    assert "segredo" not in rp.text and "TEST Rascunho" not in rp.text
+
+
+def test_public_publicado_then_rascunho_toggle(session, unique_slug):
+    """Publicado retorna 200; ao virar Rascunho volta a 404."""
+    r = session.post(
+        f"{API}/clientes",
+        json={"nome": "TEST Toggle", "slug": unique_slug, "status": "Publicado"},
+        timeout=15,
+    )
+    assert r.status_code == 201
+    cid = r.json()["id"]
+    created_ids.append(cid)
+    assert requests.get(f"{API}/public/clientes/{unique_slug}", timeout=10).status_code == 200
+    session.put(f"{API}/clientes/{cid}", json={"status": "Rascunho"}, timeout=10)
+    assert requests.get(f"{API}/public/clientes/{unique_slug}", timeout=10).status_code == 404

@@ -38,3 +38,27 @@ SaaS (PT-BR) para criação e gerenciamento de cartões digitais profissionais. 
 
 ## Credenciais de teste
 Ver `/app/memory/test_credentials.md`.
+
+
+---
+
+## Changelog — Junho/2026: OG dinâmico (Etapa 1 incremental)
+
+### Correção de segurança (projeto React/CRACO atual — /app/backend)
+- `GET /api/public/clientes/{slug}` agora exige `status == "Publicado"`. Rascunho e slug inexistente → HTTP 404 sem vazar dados.
+- Testes adicionados em `backend/tests/test_clientes.py`: `test_public_rascunho_returns_404`, `test_public_publicado_then_rascunho_toggle`. pytest test_clientes.py: **10/10 passou**.
+- Nenhuma outra rota, frontend, login, leads ou cupons alterados.
+
+### Novo projeto Next.js isolado (/app/next-frontend) — SOMENTE /c/[slug]
+- Scaffold Next 14 App Router + Tailwind mínimo, isolado; projeto React/CRACO atual intacto e no ar.
+- Server Component `app/c/[slug]/page.js` faz fetch server-side do backend e `generateMetadata()` gera title/description/og:*/twitter:* no HTML inicial (sem depender de JS).
+- Bloqueio de Rascunho/inexistente com `notFound()` (404 real).
+- Imagem OG: logoUrl → profileUrl → headerUrl (se não vídeo) → fallback.
+- Env: `NEXT_PUBLIC_SITE_URL` (og:url), `BACKEND_INTERNAL_URL` (fetch). Domínio não fica fixo no código.
+- Reaproveitados sem redesign: `CardTemplate.jsx`, `lib/themeContrast.js`.
+- Validação por curl no preview local (porta 3100): 9/9 cenários OK (WhatsApp/Facebook UA com metadados, escaping & < > " ', vídeo não vira og:image, Rascunho/inexistente 404 sem leak, navegador normal funcional). Domínio de produção NÃO alterado.
+
+### Pendente (próximas etapas, não iniciadas)
+- Preview público / deploy do projeto Next requer criar um job/deploy Next.js separado na plataforma Emergent (ação de plataforma).
+- Migração de Landing, Admin, DemoCard, leads, cupons, uploads — não iniciada por decisão do usuário.
+
