@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse
 from urllib.parse import urlsplit
 import secrets
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import ReturnDocument
 import os
 import re
 import logging
@@ -646,10 +647,11 @@ QR_HOST_RULES = {
 class DynamicQR(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    codigoInterno: Optional[str] = None
     nome: str
     token: str
     tipo: QrTipo
-    targetUrl: str
+    targetUrl: Optional[str] = None
     clienteId: Optional[str] = None
     ativo: bool = True
     createdAt: str = Field(default_factory=now_iso)
@@ -658,8 +660,8 @@ class DynamicQR(BaseModel):
 
 class QRCreate(BaseModel):
     nome: str
-    tipo: QrTipo
-    targetUrl: str
+    tipo: QrTipo = "url"
+    targetUrl: Optional[str] = None
     clienteId: Optional[str] = None
     ativo: bool = True
 
@@ -704,6 +706,32 @@ async def validate_qr_cliente(cliente_id: Optional[str]):
         raise HTTPException(status_code=400, detail="Cliente associado não encontrado.")
 
 
+def _qr_code_number(code) -> int:
+    m = re.fullmatch(r"QR-(\d+)", code or "")
+    return int(m.group(1)) if m else 0
+
+
+async def sync_qr_counter():
+    codes = await db.qrcodes.find({"codigoInterno": {"$type": "string"}}, {"_id": 0, "codigoInterno": 1}).to_list(None)
+    top = max([_qr_code_number(d["codigoInterno"]) for d in codes] or [0])
+    await db.counters.update_one({"_id": "qrcodes"}, {"$max": {"seq": top}}, upsert=True)
+
+
+async def next_qr_code() -> str:
+    doc = await db.counters.find_one_and_update(
+        {"_id": "qrcodes"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
+    return f"QR-{doc['seq']:04d}"
+
+
+async def backfill_qr_codes():
+    missing = await db.qrcodes.find({"codigoInterno": {"$exists": False}}, {"_id": 0, "id": 1}).sort("createdAt", 1).to_list(None)
+    if not missing:
+        return
+    await sync_qr_counter()
+    for d in missing:
+        await db.qrcodes.update_one({"id": d["id"], "codigoInterno": {"$exists": False}}, {"$set": {"codigoInterno": await next_qr_code()}})
+
+
 async def generate_qr_token() -> str:
     while True:
         token = secrets.token_urlsafe(9)
@@ -716,18 +744,23 @@ async def create_qrcode(payload: QRCreate, _user: dict = Depends(require_auth)):
     nome = payload.nome.strip()
     if not nome:
         raise HTTPException(status_code=400, detail="Informe o nome do QR Code.")
-    target = validate_qr_target(payload.tipo, payload.targetUrl)
+    target = validate_qr_target(payload.tipo, payload.targetUrl) if (payload.targetUrl or "").strip() else None
     cliente_id = payload.clienteId or None
     await validate_qr_cliente(cliente_id)
-    qr = DynamicQR(nome=nome, token=await generate_qr_token(), tipo=payload.tipo,
+    qr = DynamicQR(nome=nome, codigoInterno=await next_qr_code(), token=await generate_qr_token(), tipo=payload.tipo,
                    targetUrl=target, clienteId=cliente_id, ativo=payload.ativo)
     await db.qrcodes.insert_one(qr.model_dump())
     return qr
 
 
 @api_router.get("/qrcodes", response_model=List[DynamicQR])
-async def list_qrcodes(_user: dict = Depends(require_auth)):
-    return await db.qrcodes.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+async def list_qrcodes(q: Optional[str] = None, _user: dict = Depends(require_auth)):
+    await backfill_qr_codes()
+    query = {}
+    if q and q.strip():
+        rx = {"$regex": re.escape(q.strip()), "$options": "i"}
+        query = {"$or": [{"codigoInterno": rx}, {"nome": rx}, {"token": rx}]}
+    return await db.qrcodes.find(query, {"_id": 0}).sort("createdAt", -1).to_list(1000)
 
 
 @api_router.get("/qrcodes/{qr_id}", response_model=DynamicQR)
@@ -744,15 +777,18 @@ async def update_qrcode(qr_id: str, payload: QRUpdate, _user: dict = Depends(req
     if not doc:
         raise HTTPException(status_code=404, detail="QR Code não encontrado.")
     updates = payload.model_dump(exclude_unset=True)
-    for k in ("nome", "tipo", "targetUrl", "ativo"):
+    for k in ("nome", "tipo", "ativo"):
         if k in updates and updates[k] is None:
             updates.pop(k)
+    if "targetUrl" in updates and not (updates["targetUrl"] or "").strip():
+        updates["targetUrl"] = None
     if "nome" in updates:
         updates["nome"] = updates["nome"].strip()
         if not updates["nome"]:
             raise HTTPException(status_code=400, detail="Informe o nome do QR Code.")
-    if "tipo" in updates or "targetUrl" in updates:
-        updates["targetUrl"] = validate_qr_target(updates.get("tipo", doc["tipo"]), updates.get("targetUrl", doc["targetUrl"]))
+    target = updates.get("targetUrl", doc.get("targetUrl"))
+    if ("tipo" in updates or "targetUrl" in updates) and target:
+        updates["targetUrl"] = validate_qr_target(updates.get("tipo", doc["tipo"]), target)
     if "clienteId" in updates:
         updates["clienteId"] = updates["clienteId"] or None
         await validate_qr_cliente(updates["clienteId"])
@@ -773,7 +809,7 @@ async def delete_qrcode(qr_id: str, _user: dict = Depends(require_auth)):
 @api_router.get("/r/{token}")
 async def qr_redirect(token: str):
     doc = await db.qrcodes.find_one({"token": token, "ativo": True}, {"_id": 0, "targetUrl": 1})
-    if not doc:
+    if not doc or not doc.get("targetUrl"):
         raise HTTPException(status_code=404, detail="QR Code não encontrado.")
     return RedirectResponse(url=doc["targetUrl"], status_code=302, headers={"Cache-Control": "no-store"})
 
@@ -831,6 +867,9 @@ SEED_CLIENTE = {
 async def seed_db():
     logger = logging.getLogger(__name__)
     await db.qrcodes.create_index("token", unique=True)
+    await backfill_qr_codes()
+    await sync_qr_counter()
+    await db.qrcodes.create_index("codigoInterno", unique=True, partialFilterExpression={"codigoInterno": {"$type": "string"}})
     try:
         init_storage()
         logger.info("Storage inicializado.")

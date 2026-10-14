@@ -32,7 +32,10 @@ SaaS (PT-BR) para criação e gerenciamento de cartões digitais profissionais. 
 
 - 2026-10-14: Deploy do projeto React/FastAPI concluído sem alteração de código/banco. Em `digital-cards-ia.emergent.host`: aba QR Codes, `/api/r/{token}`, login e mini sites OK. Em `digitalcardsia.com.br`: `/api` já tem as rotas de QR, mas `/admin` é servido por um app Next.js (outro deploy) sem a aba QR Codes.
 
+- 2026-10-14: **codigoInterno nos QR Codes** (somente backend, sem deploy) — código humano `QR-0001…` gerado no servidor via contador atômico `db.counters` (_id "qrcodes"), índice único; ignorado se enviado pelo cliente; não muda ao editar. Backfill de QRs antigos (startup e GET /api/qrcodes) sem alterar outros campos. Busca `GET /api/qrcodes?q=` por codigoInterno/nome/token. QR pode ser criado sem cliente e sem destino (`targetUrl` null) → `/api/r/{token}` 404 até configurar destino. Testes: 59/59 (qrcodes + auth + clientes).
+
 ## Backlog (prioridade)
+- P1: Frontend da aba QR Codes ainda não mostra codigoInterno/busca e exige destino no formulário; editar um QR sem destino pelo painel pode falhar (targetUrl null) — ajustar quando autorizado.
 - P0: Decidir como a aba QR Codes chega ao /admin de digitalcardsia.com.br (o frontend do domínio é Next.js) e confirmar que o /api do domínio usa o mesmo banco do emergent.host.
 - P1: QR Codes — multilink, estatísticas de acesso (fora do MVP por decisão do usuário).
 - P2: POST /api/leads validar nome+telefone e retornar objeto Lead completo (anti-spam/DX).
