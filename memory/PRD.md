@@ -34,6 +34,8 @@ SaaS (PT-BR) para criação e gerenciamento de cartões digitais profissionais. 
 
 - 2026-10-14: **codigoInterno nos QR Codes** (somente backend, sem deploy) — código humano `QR-0001…` gerado no servidor via contador atômico `db.counters` (_id "qrcodes"), índice único; ignorado se enviado pelo cliente; não muda ao editar. Backfill de QRs antigos (startup e GET /api/qrcodes) sem alterar outros campos. Busca `GET /api/qrcodes?q=` por codigoInterno/nome/token. QR pode ser criado sem cliente e sem destino (`targetUrl` null) → `/api/r/{token}` 404 até configurar destino. Testes: 59/59 (qrcodes + auth + clientes).
 
+- 2026-10-14: Deploy do backend com codigoInterno concluído (emergent.host e /api de digitalcardsia.com.br). O QR real "Avaliação Google" já existente em produção recebeu QR-0001 pelo backfill, sem outras alterações. Nenhum dado de teste criado em produção.
+
 ## Backlog (prioridade)
 - P1: Frontend da aba QR Codes ainda não mostra codigoInterno/busca e exige destino no formulário; editar um QR sem destino pelo painel pode falhar (targetUrl null) — ajustar quando autorizado.
 - P0: Decidir como a aba QR Codes chega ao /admin de digitalcardsia.com.br (o frontend do domínio é Next.js) e confirmar que o /api do domínio usa o mesmo banco do emergent.host.
