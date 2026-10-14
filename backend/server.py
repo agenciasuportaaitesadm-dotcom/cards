@@ -1,6 +1,9 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, UploadFile, File, Form, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from urllib.parse import urlsplit
+import secrets
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import re
@@ -10,7 +13,7 @@ import jwt
 import requests
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List, Optional
+from typing import List, Optional, Literal
 import uuid
 from datetime import datetime, timezone, timedelta
 
@@ -629,6 +632,152 @@ async def delete_coupon(coupon_id: str, _user: dict = Depends(require_auth)):
     return {"message": "Cupom removido com sucesso."}
 
 
+# ---------------- QR Codes dinâmicos ----------------
+QrTipo = Literal["google", "whatsapp", "pix", "instagram", "facebook", "tiktok", "url"]
+HOST_REGEX = re.compile(r'^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+QR_HOST_RULES = {
+    "whatsapp": ({"wa.me", "api.whatsapp.com"}, False, True),
+    "instagram": ({"instagram.com", "www.instagram.com"}, False, True),
+    "facebook": ({"facebook.com", "fb.com", "fb.me"}, True, False),
+    "tiktok": ({"tiktok.com"}, True, False),
+}
+
+
+class DynamicQR(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    nome: str
+    token: str
+    tipo: QrTipo
+    targetUrl: str
+    clienteId: Optional[str] = None
+    ativo: bool = True
+    createdAt: str = Field(default_factory=now_iso)
+    updatedAt: str = Field(default_factory=now_iso)
+
+
+class QRCreate(BaseModel):
+    nome: str
+    tipo: QrTipo
+    targetUrl: str
+    clienteId: Optional[str] = None
+    ativo: bool = True
+
+
+class QRUpdate(BaseModel):
+    nome: Optional[str] = None
+    tipo: Optional[QrTipo] = None
+    targetUrl: Optional[str] = None
+    clienteId: Optional[str] = None
+    ativo: Optional[bool] = None
+
+
+def validate_qr_target(tipo: str, url: str) -> str:
+    url = (url or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="Informe o destino do QR Code.")
+    if any(c.isspace() or ord(c) < 32 for c in url):
+        raise HTTPException(status_code=400, detail="Destino inválido.")
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Destino inválido.")
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        if tipo == "pix":
+            raise HTTPException(status_code=400, detail="Para Pix, informe um link/página Pix (http/https), não a chave Pix.")
+        raise HTTPException(status_code=400, detail="O destino deve ser uma URL http ou https.")
+    if not HOST_REGEX.match(host) or parts.username or parts.password:
+        raise HTTPException(status_code=400, detail="Destino inválido.")
+    rule = QR_HOST_RULES.get(tipo)
+    if rule:
+        hosts, allow_sub, https_only = rule
+        ok = host in hosts or (allow_sub and any(host.endswith("." + h) for h in hosts))
+        if not ok or (https_only and scheme != "https"):
+            raise HTTPException(status_code=400, detail=f"Destino inválido para o tipo {tipo}.")
+    return url
+
+
+async def validate_qr_cliente(cliente_id: Optional[str]):
+    if cliente_id and not await db.clientes.find_one({"id": cliente_id}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="Cliente associado não encontrado.")
+
+
+async def generate_qr_token() -> str:
+    while True:
+        token = secrets.token_urlsafe(9)
+        if not await db.qrcodes.find_one({"token": token}, {"_id": 1}):
+            return token
+
+
+@api_router.post("/qrcodes", response_model=DynamicQR, status_code=201)
+async def create_qrcode(payload: QRCreate, _user: dict = Depends(require_auth)):
+    nome = payload.nome.strip()
+    if not nome:
+        raise HTTPException(status_code=400, detail="Informe o nome do QR Code.")
+    target = validate_qr_target(payload.tipo, payload.targetUrl)
+    cliente_id = payload.clienteId or None
+    await validate_qr_cliente(cliente_id)
+    qr = DynamicQR(nome=nome, token=await generate_qr_token(), tipo=payload.tipo,
+                   targetUrl=target, clienteId=cliente_id, ativo=payload.ativo)
+    await db.qrcodes.insert_one(qr.model_dump())
+    return qr
+
+
+@api_router.get("/qrcodes", response_model=List[DynamicQR])
+async def list_qrcodes(_user: dict = Depends(require_auth)):
+    return await db.qrcodes.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+
+
+@api_router.get("/qrcodes/{qr_id}", response_model=DynamicQR)
+async def get_qrcode(qr_id: str, _user: dict = Depends(require_auth)):
+    doc = await db.qrcodes.find_one({"id": qr_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="QR Code não encontrado.")
+    return doc
+
+
+@api_router.put("/qrcodes/{qr_id}", response_model=DynamicQR)
+async def update_qrcode(qr_id: str, payload: QRUpdate, _user: dict = Depends(require_auth)):
+    doc = await db.qrcodes.find_one({"id": qr_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="QR Code não encontrado.")
+    updates = payload.model_dump(exclude_unset=True)
+    for k in ("nome", "tipo", "targetUrl", "ativo"):
+        if k in updates and updates[k] is None:
+            updates.pop(k)
+    if "nome" in updates:
+        updates["nome"] = updates["nome"].strip()
+        if not updates["nome"]:
+            raise HTTPException(status_code=400, detail="Informe o nome do QR Code.")
+    if "tipo" in updates or "targetUrl" in updates:
+        updates["targetUrl"] = validate_qr_target(updates.get("tipo", doc["tipo"]), updates.get("targetUrl", doc["targetUrl"]))
+    if "clienteId" in updates:
+        updates["clienteId"] = updates["clienteId"] or None
+        await validate_qr_cliente(updates["clienteId"])
+    updates["updatedAt"] = now_iso()
+    await db.qrcodes.update_one({"id": qr_id}, {"$set": updates})
+    doc.update(updates)
+    return doc
+
+
+@api_router.delete("/qrcodes/{qr_id}")
+async def delete_qrcode(qr_id: str, _user: dict = Depends(require_auth)):
+    result = await db.qrcodes.delete_one({"id": qr_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="QR Code não encontrado.")
+    return {"message": "QR Code removido com sucesso."}
+
+
+@api_router.get("/r/{token}")
+async def qr_redirect(token: str):
+    doc = await db.qrcodes.find_one({"token": token, "ativo": True}, {"_id": 0, "targetUrl": 1})
+    if not doc:
+        raise HTTPException(status_code=404, detail="QR Code não encontrado.")
+    return RedirectResponse(url=doc["targetUrl"], status_code=302, headers={"Cache-Control": "no-store"})
+
+
 ALLOWED_DEMO_KEYS = {
     "nome", "descricao", "telefone", "whatsapp", "endereco", "mapsUrl", "horario",
     "instagram", "facebook", "tiktok", "website", "googleReviewUrl",
@@ -681,6 +830,7 @@ SEED_CLIENTE = {
 @app.on_event("startup")
 async def seed_db():
     logger = logging.getLogger(__name__)
+    await db.qrcodes.create_index("token", unique=True)
     try:
         init_storage()
         logger.info("Storage inicializado.")
