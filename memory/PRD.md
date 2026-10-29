@@ -38,6 +38,8 @@ SaaS (PT-BR) para criação e gerenciamento de cartões digitais profissionais. 
 
 - 2026-10-29: **Catálogo WhatsApp — backend modular** (sem deploy, sem frontend). Novo módulo `backend/catalog.py` (factory `build_catalog_router(db, require_auth)`, sem dependência de internals do server). Coleções `catalog_settings` (1 por cliente, únicos clienteId/slug), `catalog_categories`, `catalog_products`. Admin JWT: settings GET/PUT por clienteId, categorias e produtos CRUD com escopo clienteId+catalogId (clienteId/catalogId imutáveis; categoria deve ser do mesmo catálogo; excluir categoria desvincula produtos). Público: `/api/public/catalog/{slug}` (+ /categories, /products) — só ativos; produto em categoria inativa oculto; catálogo inativo 404; sem datas/clienteId. Validação: nomes obrigatórios, preço ≥0 numérico, imagemUrl só http/https. Testes: `tests/test_catalog.py` + regressão 65/65.
 
+- 2026-10-29: Deploy do backend do Catálogo WhatsApp concluído (emergent.host e /api de digitalcardsia.com.br). /api/ 200, /api/public/catalog/slug-inexistente 404, rotas admin 401 sem login. Nenhum dado de teste criado em produção.
+
 ## Backlog (prioridade)
 - P1: Frontend do Catálogo (painel + página pública com fechamento pelo WhatsApp).
 - P1: Frontend da aba QR Codes ainda não mostra codigoInterno/busca e exige destino no formulário; editar um QR sem destino pelo painel pode falhar (targetUrl null) — ajustar quando autorizado.
