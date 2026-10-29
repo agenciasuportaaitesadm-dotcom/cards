@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import secrets
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
+from catalog import build_catalog_router, ensure_catalog_indexes
 import os
 import re
 import logging
@@ -867,6 +868,7 @@ SEED_CLIENTE = {
 async def seed_db():
     logger = logging.getLogger(__name__)
     await db.qrcodes.create_index("token", unique=True)
+    await ensure_catalog_indexes(db)
     await backfill_qr_codes()
     await sync_qr_counter()
     await db.qrcodes.create_index("codigoInterno", unique=True, partialFilterExpression={"codigoInterno": {"$type": "string"}})
@@ -916,6 +918,7 @@ async def seed_db():
 
 
 app.include_router(api_router)
+app.include_router(build_catalog_router(db, require_auth))
 
 app.add_middleware(
     CORSMiddleware,

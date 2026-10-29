@@ -36,7 +36,10 @@ SaaS (PT-BR) para criação e gerenciamento de cartões digitais profissionais. 
 
 - 2026-10-14: Deploy do backend com codigoInterno concluído (emergent.host e /api de digitalcardsia.com.br). O QR real "Avaliação Google" já existente em produção recebeu QR-0001 pelo backfill, sem outras alterações. Nenhum dado de teste criado em produção.
 
+- 2026-10-29: **Catálogo WhatsApp — backend modular** (sem deploy, sem frontend). Novo módulo `backend/catalog.py` (factory `build_catalog_router(db, require_auth)`, sem dependência de internals do server). Coleções `catalog_settings` (1 por cliente, únicos clienteId/slug), `catalog_categories`, `catalog_products`. Admin JWT: settings GET/PUT por clienteId, categorias e produtos CRUD com escopo clienteId+catalogId (clienteId/catalogId imutáveis; categoria deve ser do mesmo catálogo; excluir categoria desvincula produtos). Público: `/api/public/catalog/{slug}` (+ /categories, /products) — só ativos; produto em categoria inativa oculto; catálogo inativo 404; sem datas/clienteId. Validação: nomes obrigatórios, preço ≥0 numérico, imagemUrl só http/https. Testes: `tests/test_catalog.py` + regressão 65/65.
+
 ## Backlog (prioridade)
+- P1: Frontend do Catálogo (painel + página pública com fechamento pelo WhatsApp).
 - P1: Frontend da aba QR Codes ainda não mostra codigoInterno/busca e exige destino no formulário; editar um QR sem destino pelo painel pode falhar (targetUrl null) — ajustar quando autorizado.
 - P0: Decidir como a aba QR Codes chega ao /admin de digitalcardsia.com.br (o frontend do domínio é Next.js) e confirmar que o /api do domínio usa o mesmo banco do emergent.host.
 - P1: QR Codes — multilink, estatísticas de acesso (fora do MVP por decisão do usuário).
