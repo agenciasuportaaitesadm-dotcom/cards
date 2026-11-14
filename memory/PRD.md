@@ -40,7 +40,10 @@ SaaS (PT-BR) para criação e gerenciamento de cartões digitais profissionais. 
 
 - 2026-10-29: Deploy do backend do Catálogo WhatsApp concluído (emergent.host e /api de digitalcardsia.com.br). /api/ 200, /api/public/catalog/slug-inexistente 404, rotas admin 401 sem login. Nenhum dado de teste criado em produção.
 
+- 2026-11-14: **Login individual de clientes do Catálogo** (somente backend, sem deploy). Novo `backend/catalog_accounts.py`: coleção `catalog_accounts` (1 por cliente, e-mail único, bcrypt, role catalog_client, mustChangePassword) + `catalog_login_attempts` (bloqueio 15 min após 5 falhas). Admin JWT: POST /api/catalog/accounts, GET/PUT /api/catalog/accounts/{clienteId}, POST .../reset-password (senha definida pelo admin, nunca retornada). Cliente: POST /api/catalog/auth/login, GET /me, POST /logout, POST /change-password; token Bearer próprio (type catalog_access, sub, clienteId, role, exp, ver=updatedAt → desativar/redefinir/editar invalida sessões). `catalog.py` passou a aceitar admin ou catalog_client; cliente fica preso ao próprio clienteId (clienteId do navegador ignorado, outro cliente → 404); token de cliente é recusado (401) nas rotas do admin. Testes 61/61.
+
 ## Backlog (prioridade)
+- P1: Frontend do login do cliente e painel do catálogo.
 - P1: Frontend do Catálogo (painel + página pública com fechamento pelo WhatsApp).
 - P1: Frontend da aba QR Codes ainda não mostra codigoInterno/busca e exige destino no formulário; editar um QR sem destino pelo painel pode falhar (targetUrl null) — ajustar quando autorizado.
 - P0: Decidir como a aba QR Codes chega ao /admin de digitalcardsia.com.br (o frontend do domínio é Next.js) e confirmar que o /api do domínio usa o mesmo banco do emergent.host.

@@ -78,9 +78,34 @@ PUBLIC_CATEGORY = {"_id": 0, "id": 1, "nome": 1, "ordem": 1}
 PUBLIC_PRODUCT = {"_id": 0, "id": 1, "categoriaId": 1, "nome": 1, "descricao": 1, "preco": 1, "imagemUrl": 1, "sku": 1, "ordem": 1}
 
 
-def build_catalog_router(db, require_auth) -> APIRouter:
+def build_catalog_router(db, catalog_actor) -> APIRouter:
     router = APIRouter(prefix="/api")
-    auth = [Depends(require_auth)]
+
+    def is_client(actor: dict) -> bool:
+        return actor["role"] == "catalog_client"
+
+    def guard(actor: dict, cliente_id: Optional[str], label: str):
+        if is_client(actor) and cliente_id != actor["clienteId"]:
+            raise HTTPException(status_code=404, detail=f"{label} não encontrado.")
+
+    def scope(actor: dict, cliente_id: Optional[str]) -> str:
+        cid = actor["clienteId"] if is_client(actor) else cliente_id
+        return _required(cid, "o clienteId")
+
+    async def resolve_owner(actor: dict, payload) -> dict:
+        if is_client(actor):
+            payload.clienteId = actor["clienteId"]
+            if not payload.catalogId:
+                own = await db.catalog_settings.find_one({"clienteId": actor["clienteId"]}, {"_id": 0, "id": 1})
+                payload.catalogId = own and own["id"]
+        return await owned_catalog(payload.clienteId, payload.catalogId)
+
+    async def find_owned(collection, item_id: str, actor: dict, payload_cliente: Optional[str], label: str) -> dict:
+        doc = await collection.find_one({"id": item_id}, {"_id": 0})
+        if not doc or (payload_cliente and not is_client(actor) and payload_cliente != doc["clienteId"]):
+            raise HTTPException(status_code=404, detail=f"{label} não encontrado.")
+        guard(actor, doc["clienteId"], label)
+        return doc
 
     async def owned_catalog(cliente_id: Optional[str], catalog_id: Optional[str]) -> dict:
         cliente_id = _required(cliente_id, "o clienteId")
@@ -99,15 +124,17 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         return categoria_id
 
     # ---------- Admin: settings ----------
-    @router.get("/catalog/settings/{cliente_id}", dependencies=auth)
-    async def get_settings(cliente_id: str):
+    @router.get("/catalog/settings/{cliente_id}")
+    async def get_settings(cliente_id: str, actor: dict = Depends(catalog_actor)):
+        guard(actor, cliente_id, "Catálogo")
         doc = await db.catalog_settings.find_one({"clienteId": cliente_id}, {"_id": 0})
         if not doc:
             raise HTTPException(status_code=404, detail="Catálogo não encontrado.")
         return doc
 
-    @router.put("/catalog/settings/{cliente_id}", dependencies=auth)
-    async def put_settings(cliente_id: str, payload: SettingsIn):
+    @router.put("/catalog/settings/{cliente_id}")
+    async def put_settings(cliente_id: str, payload: SettingsIn, actor: dict = Depends(catalog_actor)):
+        guard(actor, cliente_id, "Catálogo")
         cliente = await db.clientes.find_one({"id": cliente_id}, {"_id": 0, "id": 1, "slug": 1, "nome": 1})
         if not cliente:
             raise HTTPException(status_code=404, detail="Cliente não encontrado.")
@@ -129,13 +156,13 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         return doc
 
     # ---------- Admin: categories ----------
-    @router.get("/catalog/categories", dependencies=auth)
-    async def list_categories(clienteId: str):
-        return await db.catalog_categories.find({"clienteId": clienteId}, {"_id": 0}).sort("ordem", 1).to_list(1000)
+    @router.get("/catalog/categories")
+    async def list_categories(clienteId: Optional[str] = None, actor: dict = Depends(catalog_actor)):
+        return await db.catalog_categories.find({"clienteId": scope(actor, clienteId)}, {"_id": 0}).sort("ordem", 1).to_list(1000)
 
-    @router.post("/catalog/categories", status_code=201, dependencies=auth)
-    async def create_category(payload: CategoryIn):
-        cat = await owned_catalog(payload.clienteId, payload.catalogId)
+    @router.post("/catalog/categories", status_code=201)
+    async def create_category(payload: CategoryIn, actor: dict = Depends(catalog_actor)):
+        cat = await resolve_owner(actor, payload)
         now = _now()
         doc = {"id": str(uuid.uuid4()), "catalogId": cat["id"], "clienteId": cat["clienteId"],
                "nome": _required(payload.nome, "o nome da categoria"), "ordem": payload.ordem or 0,
@@ -143,11 +170,9 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         await db.catalog_categories.insert_one(dict(doc))
         return doc
 
-    @router.put("/catalog/categories/{item_id}", dependencies=auth)
-    async def update_category(item_id: str, payload: CategoryIn):
-        doc = await db.catalog_categories.find_one({"id": item_id}, {"_id": 0})
-        if not doc or (payload.clienteId and payload.clienteId != doc["clienteId"]):
-            raise HTTPException(status_code=404, detail="Categoria não encontrada.")
+    @router.put("/catalog/categories/{item_id}")
+    async def update_category(item_id: str, payload: CategoryIn, actor: dict = Depends(catalog_actor)):
+        doc = await find_owned(db.catalog_categories, item_id, actor, payload.clienteId, "Categoria")
         updates = {k: v for k, v in payload.model_dump(exclude_unset=True).items()
                    if k in ("nome", "ordem", "ativo") and v is not None}
         if "nome" in updates:
@@ -157,11 +182,9 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         doc.update(updates)
         return doc
 
-    @router.delete("/catalog/categories/{item_id}", dependencies=auth)
-    async def delete_category(item_id: str):
-        doc = await db.catalog_categories.find_one({"id": item_id}, {"_id": 0})
-        if not doc:
-            raise HTTPException(status_code=404, detail="Categoria não encontrada.")
+    @router.delete("/catalog/categories/{item_id}")
+    async def delete_category(item_id: str, actor: dict = Depends(catalog_actor)):
+        doc = await find_owned(db.catalog_categories, item_id, actor, None, "Categoria")
         await db.catalog_categories.delete_one({"id": item_id})
         await db.catalog_products.update_many(
             {"catalogId": doc["catalogId"], "clienteId": doc["clienteId"], "categoriaId": item_id},
@@ -169,13 +192,13 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         return {"message": "Categoria removida."}
 
     # ---------- Admin: products ----------
-    @router.get("/catalog/products", dependencies=auth)
-    async def list_products(clienteId: str):
-        return await db.catalog_products.find({"clienteId": clienteId}, {"_id": 0}).sort("ordem", 1).to_list(5000)
+    @router.get("/catalog/products")
+    async def list_products(clienteId: Optional[str] = None, actor: dict = Depends(catalog_actor)):
+        return await db.catalog_products.find({"clienteId": scope(actor, clienteId)}, {"_id": 0}).sort("ordem", 1).to_list(5000)
 
-    @router.post("/catalog/products", status_code=201, dependencies=auth)
-    async def create_product(payload: ProductIn):
-        cat = await owned_catalog(payload.clienteId, payload.catalogId)
+    @router.post("/catalog/products", status_code=201)
+    async def create_product(payload: ProductIn, actor: dict = Depends(catalog_actor)):
+        cat = await resolve_owner(actor, payload)
         now = _now()
         doc = {"id": str(uuid.uuid4()), "catalogId": cat["id"], "clienteId": cat["clienteId"],
                "categoriaId": await check_category(payload.categoriaId, cat),
@@ -186,11 +209,9 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         await db.catalog_products.insert_one(dict(doc))
         return doc
 
-    @router.put("/catalog/products/{item_id}", dependencies=auth)
-    async def update_product(item_id: str, payload: ProductIn):
-        doc = await db.catalog_products.find_one({"id": item_id}, {"_id": 0})
-        if not doc or (payload.clienteId and payload.clienteId != doc["clienteId"]):
-            raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    @router.put("/catalog/products/{item_id}")
+    async def update_product(item_id: str, payload: ProductIn, actor: dict = Depends(catalog_actor)):
+        doc = await find_owned(db.catalog_products, item_id, actor, payload.clienteId, "Produto")
         data = payload.model_dump(exclude_unset=True)
         updates = {}
         if "nome" in data:
@@ -213,11 +234,10 @@ def build_catalog_router(db, require_auth) -> APIRouter:
         doc.update(updates)
         return doc
 
-    @router.delete("/catalog/products/{item_id}", dependencies=auth)
-    async def delete_product(item_id: str):
-        result = await db.catalog_products.delete_one({"id": item_id})
-        if result.deleted_count == 0:
-            raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    @router.delete("/catalog/products/{item_id}")
+    async def delete_product(item_id: str, actor: dict = Depends(catalog_actor)):
+        await find_owned(db.catalog_products, item_id, actor, None, "Produto")
+        await db.catalog_products.delete_one({"id": item_id})
         return {"message": "Produto removido."}
 
     # ---------- Public ----------
