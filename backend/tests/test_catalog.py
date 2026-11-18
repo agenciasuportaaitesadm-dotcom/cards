@@ -94,7 +94,7 @@ def test_public_active_and_inactive(h, two):
     assert r.status_code == 200
     d = r.json()
     assert set(d) == {"catalog", "categories", "products"}
-    assert set(d["catalog"]) == {"id", "slug", "titulo", "descricao", "whatsapp", "mensagemInicial"}
+    assert set(d["catalog"]) == {"id", "slug", "titulo", "descricao", "whatsapp", "mensagemInicial", "path"}
     ids = {p["id"] for p in d["products"]}
     assert p_on["id"] in ids and p_off["id"] not in ids and p_in_off_cat["id"] not in ids
     assert {c["id"] for c in d["categories"]} == {cat_on["id"]}

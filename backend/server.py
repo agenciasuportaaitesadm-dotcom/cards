@@ -921,7 +921,7 @@ async def seed_db():
 
 app.include_router(api_router)
 catalog_accounts_router, catalog_actor = build_catalog_accounts(db, require_auth, JWT_SECRET, hash_password, verify_password)
-app.include_router(build_catalog_router(db, catalog_actor))
+app.include_router(build_catalog_router(db, catalog_actor, upload_media))
 app.include_router(catalog_accounts_router)
 
 app.add_middleware(

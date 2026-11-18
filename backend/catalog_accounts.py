@@ -191,7 +191,9 @@ def build_catalog_accounts(db, require_auth, secret: str, hash_password, verify_
     @router.get("/catalog/auth/me")
     async def client_me(actor: dict = Depends(require_client)):
         acc = actor["account"]
+        cat = await db.catalog_settings.find_one({"clienteId": acc["clienteId"]}, {"_id": 0, "id": 1, "slug": 1})
         return {"userId": acc["id"], "clienteId": acc["clienteId"], "role": CLIENT_ROLE, "email": acc["email"],
+                "catalogId": cat["id"] if cat else None, "catalogSlug": cat["slug"] if cat else None,
                 "mustChangePassword": acc["mustChangePassword"], "expiresAt": actor["exp"]}
 
     @router.post("/catalog/auth/logout")
