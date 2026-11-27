@@ -103,7 +103,7 @@ class ProductIn(_In):
     ativo: Optional[bool] = None
 
 
-PUBLIC_CATALOG = {"_id": 0, "id": 1, "slug": 1, "titulo": 1, "descricao": 1, "whatsapp": 1, "mensagemInicial": 1}
+PUBLIC_CATALOG = {"_id": 0, "id": 1, "slug": 1, "titulo": 1, "descricao": 1, "whatsapp": 1, "mensagemInicial": 1, "ativo": 1}
 PUBLIC_CATEGORY = {"_id": 0, "id": 1, "nome": 1, "ordem": 1}
 PUBLIC_PRODUCT = {"_id": 0, "id": 1, "categoriaId": 1, "slug": 1, "nome": 1, "descricao": 1, "preco": 1,
                   "imagemUrl": 1, "imageUrls": 1, "sku": 1, "ordem": 1}
@@ -410,7 +410,7 @@ def build_catalog_router(db, catalog_actor, upload_media=None) -> APIRouter:
         cat = await public_catalog(slug)
         categories = await public_categories(cat)
         products = await public_products(cat, categories)
-        return {"catalog": public_catalog_view(cat), "categories": categories, "products": products}
+        return {"catalog": {**public_catalog_view(cat), "ativo": cat["ativo"]}, "categories": categories, "products": products}
 
     @router.get("/public/catalog/{slug}/products/{produto_slug}")
     async def get_public_product(slug: str, produto_slug: str):
